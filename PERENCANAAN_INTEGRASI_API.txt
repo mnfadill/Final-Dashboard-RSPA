@@ -1,0 +1,2232 @@
+================================================================================
+        PERENCANAAN INTEGRASI API SISTEM EKSTERNAL
+        Dashboard RS Puri Asih - Monitoring Pasien Realtime
+================================================================================
+
+Dibuat: 13 Oktober 2025
+Tujuan: Mengintegrasikan data dari sistem eksternal via API untuk dashboard realtime
+Status: Planning & Preparation Phase
+
+================================================================================
+                            DAFTAR ISI
+================================================================================
+
+1. ANALISIS SISTEM SAAT INI
+2. TUJUAN INTEGRASI
+3. ARSITEKTUR INTEGRASI API
+4. KEBUTUHAN TEKNIS & INFRASTRUKTUR
+5. ANALISIS KEBUTUHAN DATA
+6. STRATEGI INTEGRASI
+7. TAHAPAN IMPLEMENTASI (STEP-BY-STEP)
+8. STRUKTUR DATABASE & MIGRASI
+9. DESAIN API SERVICE LAYER
+10. ERROR HANDLING & RETRY MECHANISM
+11. SECURITY & AUTHENTICATION
+12. CACHING & PERFORMANCE OPTIMIZATION
+13. MONITORING & LOGGING
+14. TESTING STRATEGY
+15. DEPLOYMENT & ROLLBACK PLAN
+16. MAINTENANCE & DOCUMENTATION
+17. CHECKLIST PERSIAPAN
+18. TIMELINE ESTIMASI
+
+
+================================================================================
+1. ANALISIS SISTEM SAAT INI
+================================================================================
+
+A. KOMPONEN YANG SUDAH ADA
+   -------------------------
+   ✓ Dashboard Laravel (PHP 8.x + Laravel 11.x)
+   ✓ Database SQLite (database.sqlite)
+   ✓ Frontend: Tailwind CSS + Chart.js
+   ✓ Models: KunjunganPasien, Poli, User
+   ✓ Controllers: DashboardController, LaporanBulananController
+   ✓ Seeders: untuk data testing
+   ✓ Views: Dashboard index & laporan bulanan
+
+B. DATA YANG SUDAH DITAMPILKAN
+   ----------------------------
+   • Total pasien hari ini vs kemarin
+   • Total pasien bulan ini
+   • Pasien baru vs kontrol
+   • Kunjungan per poli
+   • Trend 7 hari terakhir
+   • Perbandingan harian per poli
+   • Poli tersibuk
+
+C. KELEBIHAN SISTEM SAAT INI
+   --------------------------
+   ✓ UI/UX yang modern dan responsif
+   ✓ Visualisasi data yang baik (charts)
+   ✓ Real-time clock dan auto-refresh
+   ✓ Export data (CSV, Print)
+   ✓ Mobile-friendly dengan hamburger menu
+
+D. KETERBATASAN YANG PERLU DIPERBAIKI
+   -----------------------------------
+   ✗ Data masih static/seeder (belum realtime)
+   ✗ Tidak ada koneksi ke sistem eksternal
+   ✗ Tidak ada API consumer layer
+   ✗ Tidak ada data validation dari external source
+   ✗ Tidak ada error handling untuk API failure
+   ✗ Tidak ada caching mechanism
+   ✗ Tidak ada sync mechanism untuk data consistency
+
+
+================================================================================
+2. TUJUAN INTEGRASI
+================================================================================
+
+A. TUJUAN UTAMA
+   ------------
+   1. Menghubungkan dashboard dengan sistem eksternal (HIS/RIS/LIS/SIMRS)
+   2. Mendapatkan data kunjungan pasien secara realtime via API
+   3. Sinkronisasi data otomatis setiap interval tertentu
+   4. Menjaga konsistensi data antara sistem eksternal dan dashboard
+   5. Mengurangi manual data entry dan human error
+
+B. TUJUAN TEKNIS
+   -------------
+   • Implementasi API consumer service
+   • Menerapkan caching untuk optimasi performa
+   • Error handling dan retry mechanism yang robust
+   • Logging dan monitoring API calls
+   • Data transformation dan validation
+   • Fallback mechanism jika API down
+
+C. TUJUAN BISNIS
+   -------------
+   • Data akurat dan up-to-date untuk decision making
+   • Monitoring realtime untuk manajemen rumah sakit
+   • Mengurangi delay dalam pelaporan
+   • Integrasi seamless antar sistem
+   • Scalability untuk sistem masa depan
+
+
+================================================================================
+3. ARSITEKTUR INTEGRASI API
+================================================================================
+
+A. ARSITEKTUR TINGKAT TINGGI
+   --------------------------
+   
+   [Sistem Eksternal/SIMRS] 
+            ↓ (API REST/SOAP)
+   [API Gateway/Authentication]
+            ↓
+   [Laravel API Service Layer]
+            ↓
+   [Data Transformation Layer]
+            ↓
+   [Validation & Sanitization]
+            ↓
+   [Local Database (SQLite/MySQL)]
+            ↓
+   [Cache Layer (Redis/File)]
+            ↓
+   [Dashboard Controller]
+            ↓
+   [Frontend Dashboard]
+
+B. KOMPONEN YANG AKAN DIBUAT
+   --------------------------
+   
+   1. API Service Layer (app/Services/)
+      • ExternalApiService.php          → Core API client
+      • PasienApiService.php             → Handle data pasien
+      • PoliApiService.php               → Handle data poli
+      • KunjunganApiService.php          → Handle data kunjungan
+      
+   2. Data Transfer Objects (app/DTO/)
+      • PasienDTO.php
+      • KunjunganDTO.php
+      • PoliDTO.php
+      
+   3. Repositories (app/Repositories/)
+      • KunjunganRepository.php
+      • PoliRepository.php
+      
+   4. Jobs & Queue (app/Jobs/)
+      • SyncKunjunganPasienJob.php
+      • SyncPoliDataJob.php
+      • CleanupOldDataJob.php
+      
+   5. Middleware
+      • ValidateApiResponse.php
+      • RateLimitApi.php
+      
+   6. Commands (app/Console/Commands/)
+      • SyncDataCommand.php
+      • TestApiConnectionCommand.php
+      
+   7. Events & Listeners
+      • DataSyncedEvent.php
+      • ApiFailedEvent.php
+
+C. FLOW DATA INTEGRASI
+   --------------------
+   
+   FLOW 1: INITIAL DATA SYNC (First Time)
+   ---------------------------------------
+   1. User run: php artisan data:sync --initial
+   2. Command trigger SyncKunjunganPasienJob
+   3. Job call ExternalApiService
+   4. API request ke sistem eksternal
+   5. Response di-transform ke DTO
+   6. Validation data
+   7. Bulk insert ke database lokal
+   8. Update cache
+   9. Log success/failure
+   
+   FLOW 2: SCHEDULED SYNC (Automatic)
+   -----------------------------------
+   1. Cron job trigger setiap 5/10/15 menit
+   2. Fetch data terbaru dari API (berdasarkan timestamp)
+   3. Transform & validate
+   4. Update/insert ke database (upsert)
+   5. Invalidate cache
+   6. Trigger event DataSyncedEvent
+   7. Dashboard auto-refresh
+   
+   FLOW 3: MANUAL REFRESH (User Action)
+   -------------------------------------
+   1. User klik button "Refresh"
+   2. AJAX request ke /api/dashboard/refresh
+   3. Dispatch SyncKunjunganPasienJob
+   4. Job process data dari API
+   5. Return response ke frontend
+   6. Update UI dengan data terbaru
+
+
+================================================================================
+4. KEBUTUHAN TEKNIS & INFRASTRUKTUR
+================================================================================
+
+A. SOFTWARE REQUIREMENTS
+   ---------------------
+   ✓ PHP: >= 8.1
+   ✓ Laravel: >= 11.x
+   ✓ Composer: latest
+   ✓ Database: SQLite (dev) / MySQL (production)
+   □ Redis: untuk caching (optional tapi recommended)
+   □ Supervisor: untuk queue worker
+   □ Cron: untuk scheduled tasks
+
+B. PHP EXTENSIONS YANG DIPERLUKAN
+   -------------------------------
+   ✓ php-curl      → untuk HTTP requests
+   ✓ php-json      → JSON parsing
+   ✓ php-mbstring  → string manipulation
+   ✓ php-xml       → jika API menggunakan SOAP/XML
+   □ php-redis     → jika menggunakan Redis
+   ✓ php-pdo       → database
+
+C. LARAVEL PACKAGES YANG PERLU DIINSTALL
+   --------------------------------------
+   
+   1. HTTP Client & API
+      composer require guzzlehttp/guzzle     → HTTP client yang powerful
+      
+   2. Queue & Jobs
+      (Sudah built-in di Laravel)
+      
+   3. Caching
+      composer require predis/predis         → Redis client (jika pakai Redis)
+      
+   4. Logging & Monitoring (Optional)
+      composer require sentry/sentry-laravel → Error tracking
+      composer require spatie/laravel-activitylog → Activity logging
+      
+   5. Data Validation & Transformation
+      composer require spatie/laravel-data   → DTOs dan data validation
+      
+   6. Testing
+      (PHPUnit sudah included)
+      composer require --dev pestphp/pest    → Modern testing framework
+
+D. KONFIGURASI SERVER
+   -------------------
+   
+   1. Increase PHP Limits (php.ini)
+      max_execution_time = 300
+      memory_limit = 512M
+      post_max_size = 50M
+      upload_max_filesize = 50M
+      
+   2. Setup Queue Worker
+      # Supervisor config: /etc/supervisor/conf.d/laravel-worker.conf
+      
+   3. Setup Cron Jobs
+      * * * * * cd /path-to-project && php artisan schedule:run >> /dev/null 2>&1
+
+E. ENVIRONMENT VARIABLES (.env)
+   ----------------------------
+   
+   # API Configuration
+   EXTERNAL_API_BASE_URL=https://simrs.example.com/api
+   EXTERNAL_API_KEY=your-api-key-here
+   EXTERNAL_API_SECRET=your-api-secret-here
+   EXTERNAL_API_TIMEOUT=30
+   EXTERNAL_API_RETRY_TIMES=3
+   EXTERNAL_API_RETRY_DELAY=1000
+   
+   # Sync Configuration
+   DATA_SYNC_INTERVAL=10              # minutes
+   DATA_SYNC_ENABLED=true
+   DATA_RETENTION_DAYS=365            # berapa lama data disimpan
+   
+   # Cache Configuration
+   CACHE_DRIVER=redis                 # file, redis, memcached
+   CACHE_TTL=300                      # 5 minutes
+   
+   # Queue Configuration
+   QUEUE_CONNECTION=database          # sync, database, redis, sqs
+   
+   # Rate Limiting
+   API_RATE_LIMIT=60                  # requests per minute
+   
+   # Monitoring
+   SENTRY_LARAVEL_DSN=your-sentry-dsn # optional
+
+
+================================================================================
+5. ANALISIS KEBUTUHAN DATA
+================================================================================
+
+A. DATA YANG DIBUTUHKAN DARI SISTEM EKSTERNAL
+   -------------------------------------------
+   
+   1. DATA MASTER POLI
+      • ID Poli (dari sistem eksternal)
+      • Kode Poli
+      • Nama Poli
+      • Status aktif/non-aktif
+      • Created/Updated timestamp
+      
+   2. DATA KUNJUNGAN PASIEN
+      • ID Kunjungan
+      • Nomor Rekam Medis (RM)
+      • Nama Pasien (optional, bisa dienkripsi)
+      • ID Poli
+      • Tanggal Kunjungan
+      • Waktu Kunjungan
+      • Jenis Kunjungan (Baru/Kontrol)
+      • Status Kunjungan (Registered/In-Progress/Completed)
+      • Created/Updated timestamp
+      
+   3. DATA STATISTIK (OPTIONAL)
+      • Total kunjungan per periode
+      • Aggregated data per poli
+      • Trend data
+
+B. STRUKTUR API YANG IDEAL
+   ------------------------
+   
+   ENDPOINT 1: Get List Poli
+   GET /api/v1/poli
+   Response:
+   {
+     "status": "success",
+     "data": [
+       {
+         "id": 1,
+         "kode_poli": "POLI001",
+         "nama_poli": "Poli Umum",
+         "is_active": true,
+         "created_at": "2025-01-01T00:00:00Z",
+         "updated_at": "2025-01-01T00:00:00Z"
+       }
+     ],
+     "meta": {
+       "total": 10,
+       "page": 1,
+       "per_page": 50
+     }
+   }
+   
+   ENDPOINT 2: Get Kunjungan Pasien
+   GET /api/v1/kunjungan?date=2025-10-13&poli_id=1
+   Response:
+   {
+     "status": "success",
+     "data": [
+       {
+         "id": 1001,
+         "no_rm": "RM123456",
+         "nama_pasien": "John Doe",
+         "poli_id": 1,
+         "tanggal_kunjungan": "2025-10-13",
+         "waktu_kunjungan": "08:30:00",
+         "jenis_kunjungan": "Baru",
+         "status": "Completed",
+         "created_at": "2025-10-13T08:25:00Z",
+         "updated_at": "2025-10-13T09:15:00Z"
+       }
+     ],
+     "meta": {
+       "total": 45,
+       "page": 1,
+       "per_page": 100
+     }
+   }
+   
+   ENDPOINT 3: Get Statistics
+   GET /api/v1/statistics?start_date=2025-10-01&end_date=2025-10-13
+   Response:
+   {
+     "status": "success",
+     "data": {
+       "total_kunjungan": 1250,
+       "pasien_baru": 450,
+       "pasien_kontrol": 800,
+       "poli_tersibuk": {
+         "poli_id": 1,
+         "nama_poli": "Poli Umum",
+         "total": 350
+       },
+       "daily_trend": [
+         {
+           "date": "2025-10-13",
+           "total": 45
+         }
+       ]
+     }
+   }
+
+C. MAPPING DATA (SISTEM EKSTERNAL → DASHBOARD)
+   --------------------------------------------
+   
+   Tabel: polis
+   -------------
+   Eksternal Field          → Local Field
+   -----------------        → ------------------
+   id                       → external_id (new)
+   kode_poli                → kode_poli
+   nama_poli                → nama_poli
+   is_active                → is_active (new)
+   created_at               → created_at
+   updated_at               → updated_at
+   
+   Tabel: kunjungan_pasiens
+   -------------------------
+   Eksternal Field          → Local Field
+   -----------------        → ------------------
+   id                       → external_id (new)
+   no_rm                    → no_rm (new)
+   nama_pasien              → nama_pasien (encrypted)
+   poli_id                  → poli_id (mapped)
+   tanggal_kunjungan        → tanggal_kunjungan
+   waktu_kunjungan          → waktu_kunjungan (new)
+   jenis_kunjungan          → jenis_kunjungan
+   status                   → status_kunjungan (new)
+   created_at               → created_at
+   updated_at               → updated_at
+
+D. DATA TRANSFORMATION RULES
+   --------------------------
+   
+   1. Tanggal → Format: Y-m-d
+   2. Waktu → Format: H:i:s
+   3. Jenis Kunjungan → Uppercase: BARU/KONTROL
+   4. Status → Enum: REGISTERED/IN_PROGRESS/COMPLETED
+   5. Nama Pasien → Encrypt untuk privacy (jika disimpan)
+   6. No RM → Hash/Encrypt untuk keamanan
+
+
+================================================================================
+6. STRATEGI INTEGRASI
+================================================================================
+
+A. STRATEGI SYNC DATA
+   -------------------
+   
+   OPTION 1: FULL SYNC (Initial Load)
+   -----------------------------------
+   Kapan: First time setup atau rebuild database
+   Cara:
+   • Fetch ALL data dari sistem eksternal
+   • Truncate tabel lokal
+   • Bulk insert semua data
+   • Update cache
+   
+   Kelebihan:
+   ✓ Data pasti konsisten
+   ✓ Sederhana untuk implement
+   
+   Kekurangan:
+   ✗ Lambat jika data banyak
+   ✗ Resource intensive
+   ✗ Downtime saat sync
+   
+   OPTION 2: INCREMENTAL SYNC (Recommended)
+   -----------------------------------------
+   Kapan: Scheduled sync (setiap 5-15 menit)
+   Cara:
+   • Fetch hanya data yang berubah (based on updated_at)
+   • Upsert ke database lokal
+   • Update cache selektif
+   
+   Kelebihan:
+   ✓ Cepat dan efisien
+   ✓ Resource friendly
+   ✓ No downtime
+   ✓ Realtime-ish data
+   
+   Kekurangan:
+   ✗ Lebih kompleks
+   ✗ Perlu tracking last_sync_time
+   
+   OPTION 3: WEBHOOK/PUSH (Ideal tapi butuh support dari sistem eksternal)
+   ------------------------------------------------------------------------
+   Kapan: Real-time update
+   Cara:
+   • Sistem eksternal push data ke webhook endpoint
+   • Dashboard langsung update data
+   
+   Kelebihan:
+   ✓ True realtime
+   ✓ Tidak ada polling
+   ✓ Paling efisien
+   
+   Kekurangan:
+   ✗ Perlu dukungan dari sistem eksternal
+   ✗ Perlu endpoint yang secure
+   ✗ Kompleksitas tinggi
+   
+   >> REKOMENDASI: Gunakan INCREMENTAL SYNC dengan fallback ke FULL SYNC
+
+B. STRATEGI CACHING
+   -----------------
+   
+   LAYER 1: Application Cache (Laravel Cache)
+   ------------------------------------------
+   • Cache hasil query database
+   • TTL: 5 menit
+   • Key: dashboard:stats:{date}
+   • Invalidate: setiap sync berhasil
+   
+   LAYER 2: HTTP Cache (API Response)
+   -----------------------------------
+   • Cache response dari API eksternal
+   • TTL: 2 menit
+   • Prevent redundant API calls
+   
+   LAYER 3: Browser Cache
+   ----------------------
+   • Cache asset (JS, CSS, images)
+   • ETags untuk conditional requests
+
+C. STRATEGI ERROR HANDLING
+   ------------------------
+   
+   1. API Connection Failed
+      • Retry 3x dengan exponential backoff
+      • Jika gagal semua → gunakan cached data
+      • Log error ke database & Sentry
+      • Notification ke admin
+      
+   2. Invalid Response Format
+      • Validate response structure
+      • Log malformed data
+      • Skip invalid records, process yang valid
+      
+   3. Timeout
+      • Set timeout 30 detik
+      • Retry dengan timeout lebih panjang
+      • Fallback ke cached data
+      
+   4. Rate Limit Exceeded
+      • Implement exponential backoff
+      • Queue request untuk nanti
+      • Respect API rate limits
+      
+   5. Authentication Failed
+      • Refresh token otomatis
+      • Log authentication issues
+      • Alert admin
+
+D. STRATEGI ROLLBACK
+   ------------------
+   
+   • Database backup sebelum sync
+   • Transaction untuk setiap batch
+   • Soft delete untuk data lama
+   • Rollback command jika terjadi error
+
+
+================================================================================
+7. TAHAPAN IMPLEMENTASI (STEP-BY-STEP)
+================================================================================
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 1: PERSIAPAN & SETUP (Week 1)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 1.1: Analisis API Sistem Eksternal
+   □ Dapatkan dokumentasi API dari vendor/tim eksternal
+   □ Identifikasi endpoint yang dibutuhkan
+   □ Catat authentication method (API Key, OAuth, Basic Auth)
+   □ Test API menggunakan Postman/Insomnia
+   □ Dokumentasikan request/response format
+   □ Catat rate limits dan restrictions
+   
+   Deliverable: API_DOCUMENTATION.md
+
+STEP 1.2: Setup Environment Development
+   □ Backup database dan code existing
+   □ Buat branch baru: feature/api-integration
+   □ Update .env dengan API credentials (gunakan .env.example)
+   □ Install required packages:
+     composer require guzzlehttp/guzzle
+     composer require spatie/laravel-data
+   
+   Deliverable: Environment siap untuk development
+
+STEP 1.3: Persiapan Database Schema
+   □ Analisis struktur tabel existing
+   □ Design perubahan schema untuk support API data
+   □ Buat migration files
+   
+   Deliverable: Migration files
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 2: DEVELOPMENT - DATABASE LAYER (Week 1-2)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 2.1: Update Database Schema
+   
+   □ Jalankan command:
+     php artisan make:migration add_api_fields_to_tables
+   
+   □ Update migration untuk tabel 'polis':
+   
+   ```php
+   Schema::table('polis', function (Blueprint $table) {
+       $table->string('external_id')->nullable()->unique();
+       $table->boolean('is_active')->default(true);
+       $table->timestamp('last_synced_at')->nullable();
+   });
+   ```
+   
+   □ Update migration untuk tabel 'kunjungan_pasiens':
+   
+   ```php
+   Schema::table('kunjungan_pasiens', function (Blueprint $table) {
+       $table->string('external_id')->nullable()->unique();
+       $table->string('no_rm')->nullable();
+       $table->text('nama_pasien_encrypted')->nullable();
+       $table->time('waktu_kunjungan')->nullable();
+       $table->enum('status_kunjungan', [
+           'REGISTERED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'
+       ])->default('REGISTERED');
+       $table->timestamp('last_synced_at')->nullable();
+       $table->index('tanggal_kunjungan');
+       $table->index('external_id');
+   });
+   ```
+   
+   □ Buat tabel baru untuk tracking sync:
+   
+   ```php
+   php artisan make:migration create_api_sync_logs_table
+   
+   Schema::create('api_sync_logs', function (Blueprint $table) {
+       $table->id();
+       $table->string('sync_type'); // full, incremental
+       $table->string('entity'); // poli, kunjungan
+       $table->timestamp('started_at');
+       $table->timestamp('completed_at')->nullable();
+       $table->integer('records_processed')->default(0);
+       $table->integer('records_success')->default(0);
+       $table->integer('records_failed')->default(0);
+       $table->string('status'); // running, success, failed
+       $table->text('error_message')->nullable();
+       $table->json('metadata')->nullable();
+       $table->timestamps();
+   });
+   ```
+   
+   □ Buat tabel untuk API configuration:
+   
+   ```php
+   php artisan make:migration create_api_configurations_table
+   
+   Schema::create('api_configurations', function (Blueprint $table) {
+       $table->id();
+       $table->string('key')->unique();
+       $table->text('value')->nullable();
+       $table->text('description')->nullable();
+       $table->timestamps();
+   });
+   ```
+   
+   □ Run migrations:
+     php artisan migrate
+   
+   Deliverable: Updated database schema
+
+STEP 2.2: Update Models
+   
+   □ Update app/Models/Poli.php:
+   
+   ```php
+   protected $fillable = [
+       'kode_poli',
+       'nama_poli',
+       'external_id',
+       'is_active',
+       'last_synced_at',
+   ];
+   
+   protected $casts = [
+       'is_active' => 'boolean',
+       'last_synced_at' => 'datetime',
+   ];
+   
+   public function scopeActive($query)
+   {
+       return $query->where('is_active', true);
+   }
+   ```
+   
+   □ Update app/Models/KunjunganPasien.php:
+   
+   ```php
+   protected $fillable = [
+       'poli_id',
+       'tanggal_kunjungan',
+       'jenis_kunjungan',
+       'external_id',
+       'no_rm',
+       'nama_pasien_encrypted',
+       'waktu_kunjungan',
+       'status_kunjungan',
+       'last_synced_at',
+   ];
+   
+   protected $casts = [
+       'tanggal_kunjungan' => 'date',
+       'last_synced_at' => 'datetime',
+   ];
+   
+   public function setNamaPasienAttribute($value)
+   {
+       $this->attributes['nama_pasien_encrypted'] = encrypt($value);
+   }
+   
+   public function getNamaPasienAttribute()
+   {
+       return isset($this->attributes['nama_pasien_encrypted']) 
+           ? decrypt($this->attributes['nama_pasien_encrypted']) 
+           : null;
+   }
+   ```
+   
+   □ Buat Model baru app/Models/ApiSyncLog.php:
+     php artisan make:model ApiSyncLog
+   
+   □ Buat Model baru app/Models/ApiConfiguration.php:
+     php artisan make:model ApiConfiguration
+   
+   Deliverable: Updated and new models
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 3: DEVELOPMENT - SERVICE LAYER (Week 2-3)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 3.1: Buat Base API Service
+   
+   □ Buat folder app/Services/Api/
+   
+   □ Buat file app/Services/Api/BaseApiService.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Services\Api;
+   
+   use Illuminate\Support\Facades\Http;
+   use Illuminate\Support\Facades\Log;
+   use Illuminate\Support\Facades\Cache;
+   
+   class BaseApiService
+   {
+       protected $baseUrl;
+       protected $apiKey;
+       protected $apiSecret;
+       protected $timeout;
+       protected $retryTimes;
+       protected $retryDelay;
+       
+       public function __construct()
+       {
+           $this->baseUrl = config('services.external_api.base_url');
+           $this->apiKey = config('services.external_api.key');
+           $this->apiSecret = config('services.external_api.secret');
+           $this->timeout = config('services.external_api.timeout', 30);
+           $this->retryTimes = config('services.external_api.retry_times', 3);
+           $this->retryDelay = config('services.external_api.retry_delay', 1000);
+       }
+       
+       protected function makeRequest($method, $endpoint, $data = [])
+       {
+           $url = $this->baseUrl . $endpoint;
+           
+           try {
+               $response = Http::timeout($this->timeout)
+                   ->retry($this->retryTimes, $this->retryDelay, function ($exception) {
+                       return $exception instanceof \Illuminate\Http\Client\ConnectionException;
+                   })
+                   ->withHeaders($this->getHeaders())
+                   ->{$method}($url, $data);
+               
+               if ($response->successful()) {
+                   return [
+                       'success' => true,
+                       'data' => $response->json(),
+                       'status' => $response->status(),
+                   ];
+               }
+               
+               Log::error('API Request Failed', [
+                   'url' => $url,
+                   'status' => $response->status(),
+                   'response' => $response->body(),
+               ]);
+               
+               return [
+                   'success' => false,
+                   'error' => $response->json()['message'] ?? 'API request failed',
+                   'status' => $response->status(),
+               ];
+               
+           } catch (\Exception $e) {
+               Log::error('API Request Exception', [
+                   'url' => $url,
+                   'exception' => $e->getMessage(),
+                   'trace' => $e->getTraceAsString(),
+               ]);
+               
+               return [
+                   'success' => false,
+                   'error' => $e->getMessage(),
+                   'status' => 500,
+               ];
+           }
+       }
+       
+       protected function getHeaders()
+       {
+           return [
+               'Accept' => 'application/json',
+               'Content-Type' => 'application/json',
+               'Authorization' => 'Bearer ' . $this->apiKey,
+               'X-API-Secret' => $this->apiSecret,
+           ];
+       }
+       
+       protected function cacheKey($key)
+       {
+           return 'api_cache:' . $key;
+       }
+   }
+   ```
+   
+   Deliverable: BaseApiService.php
+
+STEP 3.2: Buat Specific API Services
+   
+   □ Buat app/Services/Api/PoliApiService.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Services\Api;
+   
+   use Illuminate\Support\Facades\Cache;
+   
+   class PoliApiService extends BaseApiService
+   {
+       public function getAllPoli()
+       {
+           $cacheKey = $this->cacheKey('poli_all');
+           
+           return Cache::remember($cacheKey, 300, function () {
+               return $this->makeRequest('get', '/api/v1/poli');
+           });
+       }
+       
+       public function getPoliById($id)
+       {
+           $cacheKey = $this->cacheKey("poli_{$id}");
+           
+           return Cache::remember($cacheKey, 300, function () use ($id) {
+               return $this->makeRequest('get', "/api/v1/poli/{$id}");
+           });
+       }
+       
+       public function getActivePoli()
+       {
+           return $this->makeRequest('get', '/api/v1/poli?status=active');
+       }
+   }
+   ```
+   
+   □ Buat app/Services/Api/KunjunganApiService.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Services\Api;
+   
+   use Carbon\Carbon;
+   use Illuminate\Support\Facades\Cache;
+   
+   class KunjunganApiService extends BaseApiService
+   {
+       public function getKunjunganByDate($date, $poliId = null)
+       {
+           $params = ['date' => $date];
+           if ($poliId) {
+               $params['poli_id'] = $poliId;
+           }
+           
+           $queryString = http_build_query($params);
+           return $this->makeRequest('get', "/api/v1/kunjungan?{$queryString}");
+       }
+       
+       public function getKunjunganByDateRange($startDate, $endDate)
+       {
+           $params = [
+               'start_date' => $startDate,
+               'end_date' => $endDate,
+           ];
+           
+           $queryString = http_build_query($params);
+           return $this->makeRequest('get', "/api/v1/kunjungan?{$queryString}");
+       }
+       
+       public function getKunjunganSinceLastSync($lastSyncTime)
+       {
+           $params = ['updated_since' => $lastSyncTime];
+           $queryString = http_build_query($params);
+           return $this->makeRequest('get', "/api/v1/kunjungan?{$queryString}");
+       }
+       
+       public function getStatistics($startDate, $endDate)
+       {
+           $cacheKey = $this->cacheKey("stats_{$startDate}_{$endDate}");
+           
+           return Cache::remember($cacheKey, 300, function () use ($startDate, $endDate) {
+               $params = [
+                   'start_date' => $startDate,
+                   'end_date' => $endDate,
+               ];
+               $queryString = http_build_query($params);
+               return $this->makeRequest('get', "/api/v1/statistics?{$queryString}");
+           });
+       }
+   }
+   ```
+   
+   Deliverable: API Service classes
+
+STEP 3.3: Buat Data Sync Service
+   
+   □ Buat app/Services/DataSyncService.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Services;
+   
+   use App\Services\Api\PoliApiService;
+   use App\Services\Api\KunjunganApiService;
+   use App\Models\Poli;
+   use App\Models\KunjunganPasien;
+   use App\Models\ApiSyncLog;
+   use Carbon\Carbon;
+   use Illuminate\Support\Facades\DB;
+   use Illuminate\Support\Facades\Log;
+   use Illuminate\Support\Facades\Cache;
+   
+   class DataSyncService
+   {
+       protected $poliApi;
+       protected $kunjunganApi;
+       
+       public function __construct(
+           PoliApiService $poliApi,
+           KunjunganApiService $kunjunganApi
+       ) {
+           $this->poliApi = $poliApi;
+           $this->kunjunganApi = $kunjunganApi;
+       }
+       
+       public function syncAll($type = 'incremental')
+       {
+           $results = [
+               'poli' => $this->syncPoli(),
+               'kunjungan' => $this->syncKunjungan($type),
+           ];
+           
+           // Clear all caches after sync
+           Cache::tags(['dashboard'])->flush();
+           
+           return $results;
+       }
+       
+       public function syncPoli()
+       {
+           $log = $this->createSyncLog('poli', 'full');
+           
+           try {
+               $response = $this->poliApi->getAllPoli();
+               
+               if (!$response['success']) {
+                   throw new \Exception($response['error']);
+               }
+               
+               $poliData = $response['data']['data'] ?? [];
+               $processed = 0;
+               $success = 0;
+               $failed = 0;
+               
+               DB::beginTransaction();
+               
+               foreach ($poliData as $item) {
+                   $processed++;
+                   
+                   try {
+                       Poli::updateOrCreate(
+                           ['external_id' => $item['id']],
+                           [
+                               'kode_poli' => $item['kode_poli'],
+                               'nama_poli' => $item['nama_poli'],
+                               'is_active' => $item['is_active'] ?? true,
+                               'last_synced_at' => now(),
+                           ]
+                       );
+                       $success++;
+                   } catch (\Exception $e) {
+                       $failed++;
+                       Log::error('Failed to sync poli', [
+                           'data' => $item,
+                           'error' => $e->getMessage(),
+                       ]);
+                   }
+               }
+               
+               DB::commit();
+               
+               $this->completeSyncLog($log, 'success', $processed, $success, $failed);
+               
+               return [
+                   'success' => true,
+                   'processed' => $processed,
+                   'success' => $success,
+                   'failed' => $failed,
+               ];
+               
+           } catch (\Exception $e) {
+               DB::rollBack();
+               $this->completeSyncLog($log, 'failed', 0, 0, 0, $e->getMessage());
+               
+               Log::error('Sync Poli Failed', [
+                   'error' => $e->getMessage(),
+                   'trace' => $e->getTraceAsString(),
+               ]);
+               
+               return [
+                   'success' => false,
+                   'error' => $e->getMessage(),
+               ];
+           }
+       }
+       
+       public function syncKunjungan($type = 'incremental')
+       {
+           $log = $this->createSyncLog('kunjungan', $type);
+           
+           try {
+               if ($type === 'full') {
+                   return $this->fullSyncKunjungan($log);
+               } else {
+                   return $this->incrementalSyncKunjungan($log);
+               }
+           } catch (\Exception $e) {
+               $this->completeSyncLog($log, 'failed', 0, 0, 0, $e->getMessage());
+               
+               return [
+                   'success' => false,
+                   'error' => $e->getMessage(),
+               ];
+           }
+       }
+       
+       protected function fullSyncKunjungan($log)
+       {
+           // Sync data 30 hari terakhir
+           $startDate = Carbon::now()->subDays(30)->format('Y-m-d');
+           $endDate = Carbon::now()->format('Y-m-d');
+           
+           $response = $this->kunjunganApi->getKunjunganByDateRange($startDate, $endDate);
+           
+           if (!$response['success']) {
+               throw new \Exception($response['error']);
+           }
+           
+           return $this->processKunjunganData($response['data']['data'] ?? [], $log);
+       }
+       
+       protected function incrementalSyncKunjungan($log)
+       {
+           // Get last sync time
+           $lastSync = ApiSyncLog::where('entity', 'kunjungan')
+               ->where('status', 'success')
+               ->latest('completed_at')
+               ->first();
+           
+           $lastSyncTime = $lastSync 
+               ? $lastSync->completed_at->format('Y-m-d H:i:s')
+               : Carbon::now()->subHours(1)->format('Y-m-d H:i:s');
+           
+           $response = $this->kunjunganApi->getKunjunganSinceLastSync($lastSyncTime);
+           
+           if (!$response['success']) {
+               throw new \Exception($response['error']);
+           }
+           
+           return $this->processKunjunganData($response['data']['data'] ?? [], $log);
+       }
+       
+       protected function processKunjunganData($data, $log)
+       {
+           $processed = 0;
+           $success = 0;
+           $failed = 0;
+           
+           DB::beginTransaction();
+           
+           foreach ($data as $item) {
+               $processed++;
+               
+               try {
+                   // Find poli by external_id
+                   $poli = Poli::where('external_id', $item['poli_id'])->first();
+                   
+                   if (!$poli) {
+                       Log::warning('Poli not found', ['poli_id' => $item['poli_id']]);
+                       $failed++;
+                       continue;
+                   }
+                   
+                   KunjunganPasien::updateOrCreate(
+                       ['external_id' => $item['id']],
+                       [
+                           'poli_id' => $poli->id,
+                           'tanggal_kunjungan' => $item['tanggal_kunjungan'],
+                           'waktu_kunjungan' => $item['waktu_kunjungan'] ?? null,
+                           'jenis_kunjungan' => strtoupper($item['jenis_kunjungan']),
+                           'status_kunjungan' => $item['status'] ?? 'REGISTERED',
+                           'no_rm' => $item['no_rm'] ?? null,
+                           'last_synced_at' => now(),
+                       ]
+                   );
+                   
+                   $success++;
+               } catch (\Exception $e) {
+                   $failed++;
+                   Log::error('Failed to sync kunjungan', [
+                       'data' => $item,
+                       'error' => $e->getMessage(),
+                   ]);
+               }
+           }
+           
+           DB::commit();
+           
+           $this->completeSyncLog($log, 'success', $processed, $success, $failed);
+           
+           return [
+               'success' => true,
+               'processed' => $processed,
+               'success' => $success,
+               'failed' => $failed,
+           ];
+       }
+       
+       protected function createSyncLog($entity, $type)
+       {
+           return ApiSyncLog::create([
+               'entity' => $entity,
+               'sync_type' => $type,
+               'started_at' => now(),
+               'status' => 'running',
+           ]);
+       }
+       
+       protected function completeSyncLog($log, $status, $processed, $success, $failed, $error = null)
+       {
+           $log->update([
+               'completed_at' => now(),
+               'status' => $status,
+               'records_processed' => $processed,
+               'records_success' => $success,
+               'records_failed' => $failed,
+               'error_message' => $error,
+           ]);
+       }
+   }
+   ```
+   
+   Deliverable: DataSyncService.php
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 4: DEVELOPMENT - JOBS & COMMANDS (Week 3)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 4.1: Buat Jobs untuk Background Processing
+   
+   □ Buat Job untuk sync data:
+     php artisan make:job SyncExternalDataJob
+   
+   □ Edit app/Jobs/SyncExternalDataJob.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Jobs;
+   
+   use App\Services\DataSyncService;
+   use Illuminate\Bus\Queueable;
+   use Illuminate\Contracts\Queue\ShouldQueue;
+   use Illuminate\Foundation\Bus\Dispatchable;
+   use Illuminate\Queue\InteractsWithQueue;
+   use Illuminate\Queue\SerializesModels;
+   use Illuminate\Support\Facades\Log;
+   
+   class SyncExternalDataJob implements ShouldQueue
+   {
+       use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+       
+       public $timeout = 300; // 5 minutes
+       public $tries = 3;
+       
+       protected $syncType;
+       
+       public function __construct($syncType = 'incremental')
+       {
+           $this->syncType = $syncType;
+       }
+       
+       public function handle(DataSyncService $syncService)
+       {
+           Log::info('Starting data sync job', ['type' => $this->syncType]);
+           
+           $result = $syncService->syncAll($this->syncType);
+           
+           Log::info('Data sync job completed', ['result' => $result]);
+       }
+       
+       public function failed(\Throwable $exception)
+       {
+           Log::error('Data sync job failed', [
+               'error' => $exception->getMessage(),
+               'trace' => $exception->getTraceAsString(),
+           ]);
+       }
+   }
+   ```
+   
+   Deliverable: SyncExternalDataJob.php
+
+STEP 4.2: Buat Console Commands
+   
+   □ Buat command untuk manual sync:
+     php artisan make:command SyncDataCommand
+   
+   □ Edit app/Console/Commands/SyncDataCommand.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Console\Commands;
+   
+   use App\Jobs\SyncExternalDataJob;
+   use Illuminate\Console\Command;
+   
+   class SyncDataCommand extends Command
+   {
+       protected $signature = 'data:sync 
+                               {--type=incremental : Type of sync (full|incremental)}
+                               {--queue : Run in background queue}';
+       
+       protected $description = 'Sync data from external API';
+       
+       public function handle()
+       {
+           $type = $this->option('type');
+           $useQueue = $this->option('queue');
+           
+           $this->info("Starting {$type} data sync...");
+           
+           if ($useQueue) {
+               SyncExternalDataJob::dispatch($type);
+               $this->info('Sync job dispatched to queue.');
+           } else {
+               $syncService = app(\App\Services\DataSyncService::class);
+               $result = $syncService->syncAll($type);
+               
+               $this->info('Sync completed:');
+               $this->table(
+                   ['Entity', 'Processed', 'Success', 'Failed'],
+                   [
+                       ['Poli', $result['poli']['processed'] ?? 0, $result['poli']['success'] ?? 0, $result['poli']['failed'] ?? 0],
+                       ['Kunjungan', $result['kunjungan']['processed'] ?? 0, $result['kunjungan']['success'] ?? 0, $result['kunjungan']['failed'] ?? 0],
+                   ]
+               );
+           }
+           
+           return 0;
+       }
+   }
+   ```
+   
+   □ Buat command untuk test API connection:
+     php artisan make:command TestApiConnectionCommand
+   
+   □ Edit app/Console/Commands/TestApiConnectionCommand.php:
+   
+   ```php
+   <?php
+   
+   namespace App\Console\Commands;
+   
+   use App\Services\Api\PoliApiService;
+   use App\Services\Api\KunjunganApiService;
+   use Illuminate\Console\Command;
+   
+   class TestApiConnectionCommand extends Command
+   {
+       protected $signature = 'api:test';
+       protected $description = 'Test connection to external API';
+       
+       public function handle()
+       {
+           $this->info('Testing API connection...');
+           
+           // Test Poli API
+           $this->info('Testing Poli API...');
+           $poliApi = app(PoliApiService::class);
+           $response = $poliApi->getAllPoli();
+           
+           if ($response['success']) {
+               $this->info('✓ Poli API: Connected');
+               $count = count($response['data']['data'] ?? []);
+               $this->line("  Found {$count} poli records");
+           } else {
+               $this->error('✗ Poli API: Failed');
+               $this->line("  Error: {$response['error']}");
+           }
+           
+           // Test Kunjungan API
+           $this->info('Testing Kunjungan API...');
+           $kunjunganApi = app(KunjunganApiService::class);
+           $response = $kunjunganApi->getKunjunganByDate(date('Y-m-d'));
+           
+           if ($response['success']) {
+               $this->info('✓ Kunjungan API: Connected');
+               $count = count($response['data']['data'] ?? []);
+               $this->line("  Found {$count} kunjungan records today");
+           } else {
+               $this->error('✗ Kunjungan API: Failed');
+               $this->line("  Error: {$response['error']}");
+           }
+           
+           return 0;
+       }
+   }
+   ```
+   
+   Deliverable: Console Commands
+
+STEP 4.3: Setup Scheduled Tasks
+   
+   □ Edit app/Console/Kernel.php:
+   
+   ```php
+   protected function schedule(Schedule $schedule)
+   {
+       // Sync data setiap 10 menit (incremental)
+       $schedule->command('data:sync --type=incremental --queue')
+           ->everyTenMinutes()
+           ->when(fn() => config('services.external_api.sync_enabled'))
+           ->onOneServer()
+           ->withoutOverlapping(5);
+       
+       // Full sync setiap hari jam 00:00
+       $schedule->command('data:sync --type=full --queue')
+           ->dailyAt('00:00')
+           ->when(fn() => config('services.external_api.sync_enabled'))
+           ->onOneServer()
+           ->withoutOverlapping(30);
+       
+       // Cleanup old sync logs (keep 30 days)
+       $schedule->command('model:prune', ['--model' => 'App\\Models\\ApiSyncLog'])
+           ->daily();
+   }
+   ```
+   
+   Deliverable: Scheduled tasks configured
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 5: DEVELOPMENT - API ENDPOINTS (Week 4)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 5.1: Buat API Controller untuk Dashboard
+   
+   □ Update app/Http/Controllers/DashboardController.php:
+   
+   ```php
+   // Tambahkan method baru
+   
+   public function refreshData(Request $request)
+   {
+       try {
+           // Dispatch sync job
+           \App\Jobs\SyncExternalDataJob::dispatch('incremental');
+           
+           // Get fresh data
+           $data = $this->getDashboardData();
+           
+           return response()->json([
+               'success' => true,
+               'message' => 'Data refresh initiated',
+               'data' => $data,
+           ]);
+           
+       } catch (\Exception $e) {
+           \Log::error('Dashboard refresh failed', [
+               'error' => $e->getMessage(),
+           ]);
+           
+           return response()->json([
+               'success' => false,
+               'message' => 'Failed to refresh data',
+               'error' => $e->getMessage(),
+           ], 500);
+       }
+   }
+   
+   public function syncStatus(Request $request)
+   {
+       $latestSync = \App\Models\ApiSyncLog::latest('started_at')
+           ->first();
+       
+       if (!$latestSync) {
+           return response()->json([
+               'success' => true,
+               'status' => 'never_synced',
+               'message' => 'No sync has been performed yet',
+           ]);
+       }
+       
+       return response()->json([
+           'success' => true,
+           'status' => $latestSync->status,
+           'last_sync' => $latestSync->completed_at,
+           'records_processed' => $latestSync->records_processed,
+           'records_success' => $latestSync->records_success,
+           'records_failed' => $latestSync->records_failed,
+       ]);
+   }
+   ```
+   
+   Deliverable: Updated DashboardController
+
+STEP 5.2: Update Routes
+   
+   □ Edit routes/web.php atau routes/api.php:
+   
+   ```php
+   // API Routes
+   Route::prefix('api/dashboard')->group(function () {
+       Route::get('/data', [DashboardController::class, 'getData']);
+       Route::post('/refresh', [DashboardController::class, 'refreshData']);
+       Route::get('/sync-status', [DashboardController::class, 'syncStatus']);
+   });
+   ```
+   
+   Deliverable: Updated routes
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 6: FRONTEND INTEGRATION (Week 4)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 6.1: Update Dashboard View untuk Show Sync Status
+   
+   □ Tambahkan indicator di resources/views/dashboard/index.blade.php:
+   
+   ```html
+   <!-- Add after header -->
+   <div id="syncStatus" class="mb-4 hidden">
+       <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-lg">
+           <div class="flex items-center">
+               <i class="fas fa-sync fa-spin text-blue-500 mr-3"></i>
+               <p class="text-sm text-blue-700">
+                   Syncing data from external system...
+               </p>
+           </div>
+       </div>
+   </div>
+   ```
+   
+   □ Update JavaScript untuk handle sync status:
+   
+   ```javascript
+   async function refreshDashboard() {
+       const icon = document.getElementById('refreshIcon');
+       const iconMobile = document.getElementById('refreshIconMobile');
+       const syncStatus = document.getElementById('syncStatus');
+       
+       // Show loading
+       if (icon) icon.classList.add('fa-spin');
+       if (iconMobile) iconMobile.classList.add('fa-spin');
+       syncStatus.classList.remove('hidden');
+       
+       try {
+           const response = await fetch('/api/dashboard/refresh', {
+               method: 'POST',
+               headers: {
+                   'Content-Type': 'application/json',
+                   'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+               },
+           });
+           
+           const result = await response.json();
+           
+           if (result.success) {
+               // Update dashboard dengan data baru
+               if (result.data) {
+                   updateStatistics(result.data.statistics);
+                   updatePoliComparison(result.data.poli_comparison);
+                   updateTrend(result.data.trend);
+                   updateTable(result.data.poli_comparison);
+                   updateAdditionalStatistics(result.data.additional_statistics);
+               }
+               
+               // Show success message
+               showNotification('Data refreshed successfully', 'success');
+           } else {
+               showNotification('Failed to refresh data', 'error');
+           }
+           
+       } catch (error) {
+           console.error('Refresh error:', error);
+           showNotification('Network error', 'error');
+       } finally {
+           // Hide loading
+           if (icon) icon.classList.remove('fa-spin');
+           if (iconMobile) iconMobile.classList.remove('fa-spin');
+           
+           setTimeout(() => {
+               syncStatus.classList.add('hidden');
+           }, 2000);
+       }
+   }
+   
+   function showNotification(message, type) {
+       // Simple notification (bisa diganti dengan library seperti toastr)
+       const bgColor = type === 'success' ? 'bg-green-500' : 'bg-red-500';
+       const notification = document.createElement('div');
+       notification.className = `fixed top-20 right-4 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50`;
+       notification.textContent = message;
+       document.body.appendChild(notification);
+       
+       setTimeout(() => {
+           notification.remove();
+       }, 3000);
+   }
+   ```
+   
+   Deliverable: Updated frontend
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 7: CONFIGURATION & SECURITY (Week 4-5)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 7.1: Create Configuration File
+   
+   □ Buat config/external_api.php:
+   
+   ```php
+   <?php
+   
+   return [
+       'base_url' => env('EXTERNAL_API_BASE_URL'),
+       'key' => env('EXTERNAL_API_KEY'),
+       'secret' => env('EXTERNAL_API_SECRET'),
+       'timeout' => env('EXTERNAL_API_TIMEOUT', 30),
+       'retry_times' => env('EXTERNAL_API_RETRY_TIMES', 3),
+       'retry_delay' => env('EXTERNAL_API_RETRY_DELAY', 1000),
+       'sync_enabled' => env('DATA_SYNC_ENABLED', true),
+       'sync_interval' => env('DATA_SYNC_INTERVAL', 10), // minutes
+       'cache_ttl' => env('CACHE_TTL', 300), // seconds
+   ];
+   ```
+   
+   □ Update config/services.php:
+   
+   ```php
+   'external_api' => [
+       'base_url' => env('EXTERNAL_API_BASE_URL'),
+       'key' => env('EXTERNAL_API_KEY'),
+       'secret' => env('EXTERNAL_API_SECRET'),
+       'timeout' => env('EXTERNAL_API_TIMEOUT', 30),
+       'retry_times' => env('EXTERNAL_API_RETRY_TIMES', 3),
+       'retry_delay' => env('EXTERNAL_API_RETRY_DELAY', 1000),
+       'sync_enabled' => env('DATA_SYNC_ENABLED', true),
+   ],
+   ```
+   
+   Deliverable: Configuration files
+
+STEP 7.2: Security Implementations
+   
+   □ Validasi API credentials di startup
+   □ Encrypt sensitive data di database
+   □ Rate limiting untuk API calls
+   □ Input validation untuk semua data dari API
+   □ SQL injection prevention (gunakan ORM)
+   □ XSS prevention di frontend
+   
+   Deliverable: Security measures implemented
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 8: TESTING (Week 5)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 8.1: Unit Testing
+   
+   □ Test API Services:
+     php artisan make:test Api/PoliApiServiceTest --unit
+     php artisan make:test Api/KunjunganApiServiceTest --unit
+   
+   □ Test DataSyncService:
+     php artisan make:test Services/DataSyncServiceTest --unit
+   
+   □ Run tests:
+     php artisan test
+   
+   Deliverable: Unit tests
+
+STEP 8.2: Integration Testing
+   
+   □ Test full sync flow
+   □ Test incremental sync flow
+   □ Test error scenarios
+   □ Test API failures and fallbacks
+   □ Test data consistency
+   
+   Deliverable: Integration tests passed
+
+STEP 8.3: Manual Testing Checklist
+   
+   □ Test API connection: php artisan api:test
+   □ Test manual sync: php artisan data:sync --type=full
+   □ Test incremental sync: php artisan data:sync --type=incremental
+   □ Test dashboard data display
+   □ Test refresh button
+   □ Test dengan API down (simulated)
+   □ Test dengan invalid API credentials
+   □ Test dengan malformed API response
+   □ Test performance dengan data besar
+   □ Test mobile responsiveness
+   
+   Deliverable: Manual testing completed
+
+═══════════════════════════════════════════════════════════════════════════
+PHASE 9: DEPLOYMENT (Week 5-6)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 9.1: Pre-Deployment Checklist
+   
+   □ Backup production database
+   □ Review all code changes
+   □ Update documentation
+   □ Set up monitoring
+   □ Prepare rollback plan
+   □ Test in staging environment
+   
+   Deliverable: Ready for deployment
+
+STEP 9.2: Database Migration in Production
+   
+   □ Backup database:
+     php artisan backup:database
+     
+   □ Run migrations:
+     php artisan migrate --force
+     
+   □ Verify migrations:
+     php artisan migrate:status
+   
+   Deliverable: Database migrated
+
+STEP 9.3: Deploy Code
+   
+   □ Pull latest code from repository
+   □ Install/update dependencies:
+     composer install --optimize-autoloader --no-dev
+     
+   □ Clear caches:
+     php artisan cache:clear
+     php artisan config:clear
+     php artisan route:clear
+     php artisan view:clear
+     
+   □ Optimize:
+     php artisan config:cache
+     php artisan route:cache
+     php artisan view:cache
+     
+   □ Set permissions:
+     chmod -R 755 storage bootstrap/cache
+   
+   Deliverable: Code deployed
+
+STEP 9.4: Initial Data Sync
+   
+   □ Test API connection:
+     php artisan api:test
+     
+   □ Run full sync:
+     php artisan data:sync --type=full
+     
+   □ Verify data in database
+   □ Check sync logs
+   
+   Deliverable: Initial data synced
+
+STEP 9.5: Setup Queue Worker & Cron
+   
+   □ Configure supervisor for queue worker
+   □ Start queue worker:
+     php artisan queue:work --tries=3 --timeout=300
+     
+   □ Verify cron is running:
+     crontab -l
+     
+   □ Test scheduled sync
+   
+   Deliverable: Background processes running
+
+STEP 9.6: Post-Deployment Verification
+   
+   □ Check dashboard loads correctly
+   □ Verify data accuracy
+   □ Test refresh functionality
+   □ Monitor error logs
+   □ Check sync status
+   □ Performance testing
+   
+   Deliverable: Deployment verified
+
+
+================================================================================
+8. STRUKTUR DATABASE & MIGRASI
+================================================================================
+
+A. PERUBAHAN PADA TABEL EXISTING
+   ------------------------------
+   
+   Tabel: polis
+   ------------
+   ALTER TABLE:
+   • external_id (STRING, UNIQUE, NULLABLE) → ID dari sistem eksternal
+   • is_active (BOOLEAN, DEFAULT TRUE) → Status aktif poli
+   • last_synced_at (TIMESTAMP, NULLABLE) → Kapan terakhir di-sync
+   
+   Tabel: kunjungan_pasiens
+   -------------------------
+   ALTER TABLE:
+   • external_id (STRING, UNIQUE, NULLABLE) → ID dari sistem eksternal
+   • no_rm (STRING, NULLABLE) → Nomor Rekam Medis
+   • nama_pasien_encrypted (TEXT, NULLABLE) → Nama pasien (encrypted)
+   • waktu_kunjungan (TIME, NULLABLE) → Jam kunjungan
+   • status_kunjungan (ENUM, DEFAULT 'REGISTERED') → Status
+   • last_synced_at (TIMESTAMP, NULLABLE) → Kapan terakhir di-sync
+   
+   INDEX yang perlu ditambahkan:
+   • kunjungan_pasiens.tanggal_kunjungan
+   • kunjungan_pasiens.external_id
+   • kunjungan_pasiens.poli_id
+   • polis.external_id
+
+B. TABEL BARU
+   -----------
+   
+   Tabel: api_sync_logs
+   --------------------
+   • id (BIGINT, PRIMARY KEY)
+   • sync_type (STRING) → full/incremental
+   • entity (STRING) → poli/kunjungan
+   • started_at (TIMESTAMP)
+   • completed_at (TIMESTAMP, NULLABLE)
+   • records_processed (INTEGER, DEFAULT 0)
+   • records_success (INTEGER, DEFAULT 0)
+   • records_failed (INTEGER, DEFAULT 0)
+   • status (STRING) → running/success/failed
+   • error_message (TEXT, NULLABLE)
+   • metadata (JSON, NULLABLE)
+   • created_at (TIMESTAMP)
+   • updated_at (TIMESTAMP)
+   
+   Tabel: api_configurations
+   -------------------------
+   • id (BIGINT, PRIMARY KEY)
+   • key (STRING, UNIQUE)
+   • value (TEXT, NULLABLE)
+   • description (TEXT, NULLABLE)
+   • created_at (TIMESTAMP)
+   • updated_at (TIMESTAMP)
+
+C. STRATEGI MIGRASI DATA EXISTING
+   --------------------------------
+   
+   1. Backup data lama
+   2. Run migration untuk add columns
+   3. Data existing tetap utuh (backward compatible)
+   4. Field baru akan populated saat first sync
+   5. Buat mapping external_id untuk data existing (manual/script)
+
+
+================================================================================
+9. DESAIN API SERVICE LAYER
+================================================================================
+
+A. STRUKTUR FOLDER
+   ---------------
+   
+   app/
+   ├── Services/
+   │   ├── Api/
+   │   │   ├── BaseApiService.php
+   │   │   ├── PoliApiService.php
+   │   │   └── KunjunganApiService.php
+   │   ├── DataSyncService.php
+   │   └── CacheService.php
+   ├── DTO/
+   │   ├── PoliDTO.php
+   │   └── KunjunganDTO.php
+   ├── Repositories/
+   │   ├── PoliRepository.php
+   │   └── KunjunganRepository.php
+   └── Jobs/
+       └── SyncExternalDataJob.php
+
+B. DESIGN PATTERNS
+   ----------------
+   
+   1. Service Pattern → Business logic terpisah dari controller
+   2. Repository Pattern → Database access layer
+   3. DTO Pattern → Data transfer objects
+   4. Strategy Pattern → Different sync strategies
+   5. Observer Pattern → Events untuk sync status
+
+
+================================================================================
+10. ERROR HANDLING & RETRY MECHANISM
+================================================================================
+
+A. ERROR SCENARIOS
+   ---------------
+   
+   1. Network Timeout
+      → Retry 3x dengan backoff
+      → Gunakan cached data
+      → Log error
+      
+   2. Invalid Credentials
+      → Alert admin immediately
+      → Stop sync process
+      → Don't retry
+      
+   3. API Rate Limit
+      → Implement exponential backoff
+      → Queue request
+      → Respect rate limits
+      
+   4. Malformed Response
+      → Validate response structure
+      → Log malformed data
+      → Skip invalid records
+      
+   5. Database Error
+      → Rollback transaction
+      → Retry with smaller batch
+      → Log error
+      
+   6. Partial Data
+      → Process valid records
+      → Log missing data
+      → Continue sync
+
+B. RETRY STRATEGY
+   ---------------
+   
+   Attempt 1: Immediately
+   Attempt 2: After 1 second
+   Attempt 3: After 3 seconds
+   Attempt 4: After 9 seconds
+   
+   Formula: delay = base_delay * (attempts ^ 2)
+
+C. FALLBACK MECHANISM
+   -------------------
+   
+   API Down → Use Cached Data → Show Warning → Continue Operation
+
+
+================================================================================
+11. SECURITY & AUTHENTICATION
+================================================================================
+
+A. API AUTHENTICATION METHODS
+   ---------------------------
+   
+   OPTION 1: API Key (Simple)
+   • Header: Authorization: Bearer {api_key}
+   • Header: X-API-Secret: {secret}
+   
+   OPTION 2: OAuth 2.0 (Recommended)
+   • Token-based authentication
+   • Automatic token refresh
+   • More secure
+   
+   OPTION 3: Basic Auth
+   • Username:Password encoded
+   • Less secure, not recommended
+
+B. SECURITY MEASURES
+   ------------------
+   
+   1. Data Encryption
+      • Encrypt sensitive data di database (nama pasien, no RM)
+      • Use Laravel's encrypt() helper
+      
+   2. API Credentials
+      • Store di .env file (never commit)
+      • Use Laravel config cache di production
+      
+   3. Rate Limiting
+      • Limit API calls per minute
+      • Prevent abuse
+      
+   4. Input Validation
+      • Validate semua data dari API
+      • Sanitize before insert ke database
+      
+   5. Logging
+      • Log semua API calls
+      • Monitor suspicious activity
+      
+   6. HTTPS Only
+      • Force HTTPS untuk semua requests
+      • Never send credentials over HTTP
+
+C. DATA PRIVACY
+   -------------
+   
+   • Encrypt nama pasien (GDPR/privacy compliance)
+   • Hash atau encrypt nomor rekam medis
+   • Limit data retention (hapus data lama)
+   • Audit log untuk data access
+
+
+================================================================================
+12. CACHING & PERFORMANCE OPTIMIZATION
+================================================================================
+
+A. CACHING STRATEGY
+   -----------------
+   
+   LEVEL 1: Database Query Cache
+   • Cache expensive queries
+   • TTL: 5 minutes
+   • Invalidate on data update
+   
+   LEVEL 2: API Response Cache
+   • Cache API responses
+   • TTL: 2 minutes
+   • Reduce API calls
+   
+   LEVEL 3: Page Cache
+   • Cache dashboard HTML (optional)
+   • TTL: 1 minute
+   • For high traffic
+
+B. CACHE KEYS
+   -----------
+   
+   • dashboard:stats:{date}
+   • dashboard:poli:comparison:{date}
+   • dashboard:trend:{start}:{end}
+   • api:poli:all
+   • api:kunjungan:{date}
+
+C. CACHE INVALIDATION
+   -------------------
+   
+   • Invalidate on successful sync
+   • Time-based expiration
+   • Manual flush if needed
+
+D. PERFORMANCE TIPS
+   -----------------
+   
+   1. Use Eager Loading (with() untuk prevent N+1)
+   2. Index database columns yang sering di-query
+   3. Pagination untuk data besar
+   4. Batch insert (1000 records per batch)
+   5. Use Queue untuk background processing
+   6. Optimize database queries
+   7. Compress API responses
+   8. Use CDN untuk assets
+
+
+================================================================================
+13. MONITORING & LOGGING
+================================================================================
+
+A. LOG CHANNELS
+   ------------
+   
+   1. api_sync.log
+      • Semua sync activities
+      • Success/failure status
+      • Records processed
+      
+   2. api_errors.log
+      • API call failures
+      • Network errors
+      • Authentication issues
+      
+   3. data_validation.log
+      • Invalid data dari API
+      • Data transformation issues
+
+B. METRICS TO MONITOR
+   -------------------
+   
+   • Sync success rate
+   • Average sync duration
+   • API response time
+   • Error rate
+   • Data accuracy
+   • Queue length
+   • Cache hit rate
+
+C. ALERTING
+   ---------
+   
+   Alert admin when:
+   • Sync failed 3x in a row
+   • API down > 10 minutes
+   • Authentication failed
+   • Data mismatch detected
+   • Unusual data patterns
+
+
+================================================================================
+14. TESTING STRATEGY
+================================================================================
+
+A. UNIT TESTS
+   -----------
+   
+   Test:
+   • API Service methods
+   • Data transformation
+   • Validation logic
+   • Error handling
+   
+   Coverage target: 80%
+
+B. INTEGRATION TESTS
+   ------------------
+   
+   Test:
+   • Full sync flow
+   • Incremental sync flow
+   • Error scenarios
+   • Data consistency
+
+C. MOCK API RESPONSES
+   -------------------
+   
+   Create mock responses untuk testing:
+   • Success responses
+   • Error responses
+   • Malformed responses
+   • Timeout scenarios
+
+
+================================================================================
+15. DEPLOYMENT & ROLLBACK PLAN
+================================================================================
+
+A. PRE-DEPLOYMENT
+   --------------
+   
+   □ Code review
+   □ Testing completed
+   □ Database backup
+   □ Documentation updated
+   □ Staging tested
+
+B. DEPLOYMENT STEPS
+   ----------------
+   
+   1. Enable maintenance mode
+   2. Backup database
+   3. Pull latest code
+   4. Run migrations
+   5. Install dependencies
+   6. Clear caches
+   7. Initial sync
+   8. Verify data
+   9. Disable maintenance mode
+
+C. ROLLBACK PLAN
+   -------------
+   
+   If deployment fails:
+   1. Enable maintenance mode
+   2. Revert code to previous version
+   3. Rollback database migrations
+   4. Restore data from backup
+   5. Clear caches
+   6. Verify system working
+   7. Disable maintenance mode
+
+
+================================================================================
+16. MAINTENANCE & DOCUMENTATION
+================================================================================
+
+A. REGULAR MAINTENANCE
+   -------------------
+   
+   Daily:
+   • Monitor sync logs
+   • Check error rates
+   
+   Weekly:
+   • Review API performance
+   • Cleanup old logs
+   
+   Monthly:
+   • Database optimization
+   • Update dependencies
+   • Security audit
+
+B. DOCUMENTATION REQUIRED
+   -----------------------
+   
+   1. API Integration Guide
+   2. Sync Process Documentation
+   3. Error Handling Guide
+   4. Deployment Procedures
+   5. Troubleshooting Guide
+   6. User Manual Updates
+
+
+================================================================================
+17. CHECKLIST PERSIAPAN
+================================================================================
+
+SEBELUM MULAI IMPLEMENTASI:
+   
+   □ Dapatkan API documentation dari sistem eksternal
+   □ Request API credentials (key, secret)
+   □ Setup development environment
+   □ Backup existing database
+   □ Create feature branch di git
+   □ Install required packages
+   □ Setup .env variables
+   □ Test API connection dengan Postman
+   □ Understand data structure dari API
+   □ Plan database schema changes
+   □ Review security requirements
+   □ Setup error tracking (Sentry)
+   □ Setup monitoring tools
+   □ Inform stakeholders tentang timeline
+
+INFORMASI YANG HARUS DIKUMPULKAN:
+   
+   □ API Base URL
+   □ Authentication method (API Key, OAuth, etc)
+   □ API credentials
+   □ Available endpoints
+   □ Request/Response format
+   □ Rate limits
+   □ API documentation link
+   □ Support contact dari vendor
+   □ SLA/uptime guarantees
+   □ Data retention policies
+
+
+================================================================================
+18. TIMELINE ESTIMASI
+================================================================================
+
+Week 1: Persiapan & Setup
+   • Analisis API
+   • Setup environment
+   • Database design
+   
+Week 2: Development - Service Layer
+   • Buat API services
+   • Data transformation
+   • Error handling
+   
+Week 3: Development - Sync Logic
+   • Sync service
+   • Jobs & commands
+   • Scheduled tasks
+   
+Week 4: API Endpoints & Frontend
+   • Dashboard API
+   • Frontend integration
+   • UI updates
+   
+Week 5: Testing & Security
+   • Unit testing
+   • Integration testing
+   • Security audit
+   
+Week 6: Deployment
+   • Staging deployment
+   • Production deployment
+   • Post-deployment monitoring
+
+TOTAL ESTIMASI: 6-8 MINGGU
+
+
+================================================================================
+                            KONTAK & SUPPORT
+================================================================================
+
+Developer: Muhammad Nur Fadillah
+Project: Dashboard RS Puri Asih - API Integration
+Created: 13 Oktober 2025
+
+Untuk pertanyaan atau issue, silakan hubungi tim development.
+
+================================================================================
+                              END OF DOCUMENT
+================================================================================
+

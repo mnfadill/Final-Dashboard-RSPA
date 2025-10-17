@@ -24,14 +24,14 @@ class KunjunganPasienSeeder extends Seeder
             return;
         }
 
-        // Data untuk 7 hari terakhir
-        for ($i = 6; $i >= 0; $i--) {
+        // Data untuk 14 hari terakhir (termasuk minggu lalu untuk perbandingan)
+        for ($i = 13; $i >= 0; $i--) {
             $tanggal = Carbon::today()->subDays($i);
             
             // Generate random kunjungan untuk setiap poli
             foreach ($polis as $poli) {
-                // Random jumlah kunjungan per poli per hari (5-25 pasien)
-                $jumlahKunjungan = rand(5, 25);
+                // Random jumlah kunjungan per poli per hari (10-30 pasien)
+                $jumlahKunjungan = rand(10, 30);
                 
                 for ($j = 0; $j < $jumlahKunjungan; $j++) {
                     KunjunganPasien::create([
@@ -48,6 +48,6 @@ class KunjunganPasienSeeder extends Seeder
             }
         }
 
-        $this->command->info('Data kunjungan pasien berhasil di-seed untuk 7 hari terakhir.');
+        $this->command->info('Data kunjungan pasien berhasil di-seed untuk 14 hari terakhir (termasuk minggu lalu).');
     }
 }

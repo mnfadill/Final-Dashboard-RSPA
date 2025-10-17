@@ -49,6 +49,15 @@ class KunjunganPasien extends Model
     }
 
     /**
+     * Scope untuk kunjungan hari yang sama minggu lalu (7 hari yang lalu)
+     * Contoh: Hari ini Selasa → Minggu lalu Selasa
+     */
+    public function scopeSameDayLastWeek($query)
+    {
+        return $query->whereDate('tanggal_kunjungan', Carbon::today()->subDays(7));
+    }
+
+    /**
      * Scope untuk kunjungan berdasarkan tanggal
      */
     public function scopeByDate($query, $date)

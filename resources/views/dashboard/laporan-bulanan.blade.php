@@ -120,15 +120,14 @@
                     <div class="border-l border-sky-300 h-8"></div>
                     <div class="flex items-center space-x-2 sm:space-x-3">
                         <!-- Logo Image (Responsive & Optimized) -->
-                        <div class="flex-shrink-0 bg-white rounded-lg sm:rounded-xl p-1 sm:p-1.5 shadow-sm border border-sky-100">
+                        <div class="flex-shrink-0">
                             <img src="{{ asset('images/puri-asih.jpeg') }}" 
                                  alt="Logo RS Puri Asih" 
-                                 class="h-8 w-8 sm:h-10 sm:w-10 object-cover rounded-md sm:rounded-lg"
-                                 loading="eager"
+                                 class="h-10 w-10 sm:h-12 sm:w-12 lg:h-14 lg:w-14 object-contain"
                                  onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                             <!-- Fallback jika logo tidak ada -->
-                            <div class="hidden bg-gradient-to-br from-sky-600 to-sky-800 p-2 sm:p-2.5 rounded-lg h-8 w-8 sm:h-10 sm:w-10 items-center justify-center">
-                                <i class="fas fa-hospital-alt text-white text-sm sm:text-base"></i>
+                            <div class="hidden bg-gradient-to-br from-sky-600 to-sky-800 p-2 sm:p-2.5 rounded-xl shadow-lg h-10 w-10 sm:h-12 sm:w-12 items-center justify-center">
+                                <i class="fas fa-hospital-alt text-white text-base sm:text-lg"></i>
                             </div>
                         </div>
                         <div>

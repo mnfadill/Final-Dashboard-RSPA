@@ -889,6 +889,14 @@
 
         // Refresh dashboard (reload page)
         function refreshDashboard() {
+            const refreshIcon = document.getElementById('refreshIcon');
+            const refreshIconMobile = document.getElementById('refreshIconMobile');
+            
+            // Show loading state
+            if (refreshIcon) refreshIcon.className = 'fas fa-spinner fa-spin mr-2';
+            if (refreshIconMobile) refreshIconMobile.className = 'fas fa-spinner fa-spin mr-3';
+            
+            // Reload page
             location.reload();
         }
 

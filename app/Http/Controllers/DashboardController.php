@@ -116,16 +116,16 @@ class DashboardController extends Controller
     }
 
     /**
-     * Tampilkan dashboard Vue.js version
+     * Dashboard Vue.js version (DISABLED - using server-side rendering)
      */
     public function vueIndex()
     {
-        return view('dashboard.vue-index');
+        return redirect()->route('dashboard');
     }
 
     /**
-     * API: Refresh dashboard data (trigger sync if needed)
-     * Clear cache dan return fresh data
+     * API: Refresh dashboard data
+     * Clear cache dan redirect untuk mendapatkan data fresh
      */
     public function refreshData()
     {
@@ -134,19 +134,10 @@ class DashboardController extends Controller
             $cacheKey = 'dashboard_data_' . Carbon::today()->format('Y-m-d');
             Cache::forget($cacheKey);
             
-            // Return fresh data (akan di-cache lagi saat dipanggil)
-            $data = [
-                'statistics' => $this->getStatistics()->getData()->data,
-                'poli_comparison' => $this->getPoliComparison()->getData()->data,
-                'trend' => $this->getTrend()->getData()->data,
-                'additional_statistics' => $this->getAdditionalStatistics()->getData()->data,
-            ];
-
             return response()->json([
                 'success' => true,
                 'message' => 'Data berhasil direfresh',
-                'data' => $data,
-                'cache_cleared' => true,
+                'redirect' => route('dashboard'),
             ]);
         } catch (\Exception $e) {
             return response()->json([
@@ -157,209 +148,9 @@ class DashboardController extends Controller
         }
     }
 
-    /**
-     * API: Get data statistik dashboard
-     */
-    public function getStatistics()
-    {
-        $today = Carbon::today();
-        $sameDayLastWeek = Carbon::today()->subDays(7);
 
-        // Total kunjungan hari ini
-        $totalToday = KunjunganPasien::today()->count();
-        
-        // Total kunjungan hari yang sama minggu lalu (7 hari lalu)
-        $totalLastWeek = KunjunganPasien::sameDayLastWeek()->count();
-        
-        // Selisih
-        $difference = $totalToday - $totalLastWeek;
-        $percentageChange = $totalLastWeek > 0 
-            ? round(($difference / $totalLastWeek) * 100, 2) 
-            : 0;
 
-        // Poli tersibuk hari ini
-        $busiestPoli = KunjunganPasien::today()
-            ->select('poli_id', DB::raw('count(*) as total'))
-            ->groupBy('poli_id')
-            ->orderBy('total', 'desc')
-            ->with('poli')
-            ->first();
 
-        // Info hari
-        $todayDayName = $today->translatedFormat('l'); // Nama hari (Senin, Selasa, dst)
-        $lastWeekDayName = $sameDayLastWeek->translatedFormat('l');
-
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'total_today' => $totalToday,
-                'total_last_week' => $totalLastWeek,
-                'difference' => $difference,
-                'percentage_change' => $percentageChange,
-                'busiest_poli' => $busiestPoli ? [
-                    'name' => $busiestPoli->poli->nama_poli,
-                    'count' => $busiestPoli->total
-                ] : null,
-                'last_week_date' => $sameDayLastWeek->format('d M Y'),
-                'today_day_name' => $todayDayName,
-                'last_week_day_name' => $lastWeekDayName,
-            ]
-        ]);
-    }
-
-    /**
-     * API: Get perbandingan kunjungan per poli (hari ini vs hari yang sama minggu lalu)
-     * OPTIMIZED: Single query dengan groupBy
-     */
-    public function getPoliComparison()
-    {
-        $today = Carbon::today();
-        $sameDayLastWeek = Carbon::today()->subDays(7);
-
-        // Query optimized - Single query untuk hari ini
-        $todayData = KunjunganPasien::select('poli_id', DB::raw('count(*) as total'))
-            ->whereDate('tanggal_kunjungan', $today)
-            ->groupBy('poli_id')
-            ->pluck('total', 'poli_id');
-        
-        // Single query untuk minggu lalu
-        $lastWeekData = KunjunganPasien::select('poli_id', DB::raw('count(*) as total'))
-            ->whereDate('tanggal_kunjungan', $sameDayLastWeek)
-            ->groupBy('poli_id')
-            ->pluck('total', 'poli_id');
-        
-        // Get all active poli dengan single query
-        $polis = Poli::active()->get();
-        
-        $data = $polis->map(function ($poli) use ($todayData, $lastWeekData) {
-            $todayCount = $todayData->get($poli->id, 0);
-            $lastWeekCount = $lastWeekData->get($poli->id, 0);
-            $difference = $todayCount - $lastWeekCount;
-            $percentageChange = $lastWeekCount > 0 
-                ? round(($difference / $lastWeekCount) * 100, 2) 
-                : 0;
-
-            return [
-                'id' => $poli->id,
-                'nama_poli' => $poli->nama_poli,
-                'kode_poli' => $poli->kode_poli,
-                'today' => $todayCount,
-                'last_week' => $lastWeekCount,
-                'difference' => $difference,
-                'percentage_change' => $percentageChange,
-            ];
-        })->toArray();
-
-        return response()->json([
-            'success' => true,
-            'data' => $data
-        ]);
-    }
-
-    /**
-     * API: Get trend kunjungan 7 hari terakhir
-     * OPTIMIZED: Single query dengan groupBy
-     */
-    public function getTrend()
-    {
-        $endDate = Carbon::today();
-        $startDate = Carbon::today()->subDays(6);
-
-        // OPTIMIZED: Single query dengan groupBy (SQLite compatible)
-        $dailyCounts = KunjunganPasien::select(
-                DB::raw('date(tanggal_kunjungan) as tanggal'),
-                DB::raw('count(*) as total')
-            )
-            ->whereBetween('tanggal_kunjungan', [$startDate, $endDate])
-            ->groupBy(DB::raw('date(tanggal_kunjungan)'))
-            ->pluck('total', 'tanggal');
-        
-        $data = [];
-        for ($date = $startDate->copy(); $date <= $endDate; $date->addDay()) {
-            $dateKey = $date->format('Y-m-d');
-            
-            $data[] = [
-                'date' => $dateKey,
-                'date_formatted' => $date->format('d M'),
-                'count' => $dailyCounts->get($dateKey, 0)
-            ];
-        }
-
-        return response()->json([
-            'success' => true,
-            'data' => $data
-        ]);
-    }
-
-    /**
-     * API: Get detail kunjungan per poli dengan perbandingan
-     */
-    public function getDetailTable()
-    {
-        return $this->getPoliComparison();
-    }
-
-    /**
-     * API: Get statistik tambahan (card baru)
-     */
-    public function getAdditionalStatistics()
-    {
-        $today = Carbon::today();
-        
-        // Pasien baru vs kontrol hari ini
-        $pasienBaru = KunjunganPasien::today()
-            ->where('jenis_kunjungan', 'baru')
-            ->count();
-        
-        $pasienKontrol = KunjunganPasien::today()
-            ->where('jenis_kunjungan', 'kontrol')
-            ->count();
-        
-        // Total pasien bulan ini
-        $totalMonthly = KunjunganPasien::whereMonth('tanggal_kunjungan', $today->month)
-            ->whereYear('tanggal_kunjungan', $today->year)
-            ->count();
-        
-        // Pasien yang sedang menunggu
-        $waitingPatients = KunjunganPasien::today()
-            ->where('status', 'menunggu')
-            ->count();
-        
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'pasien_baru' => $pasienBaru,
-                'pasien_kontrol' => $pasienKontrol,
-                'total_monthly' => $totalMonthly,
-                'current_month' => $today->format('F Y'),
-                'waiting_patients' => $waitingPatients,
-            ]
-        ]);
-    }
-
-    /**
-     * API: Get data lengkap untuk dashboard (single request)
-     * OPTIMIZED: With caching (5 minutes)
-     */
-    public function getDashboardData()
-    {
-        $cacheKey = 'dashboard_data_' . Carbon::today()->format('Y-m-d');
-        
-        $data = Cache::remember($cacheKey, now()->addMinutes(5), function () {
-            return [
-                'statistics' => $this->getStatistics()->getData()->data,
-                'poli_comparison' => $this->getPoliComparison()->getData()->data,
-                'trend' => $this->getTrend()->getData()->data,
-                'additional_statistics' => $this->getAdditionalStatistics()->getData()->data,
-            ];
-        });
-
-        return response()->json([
-            'success' => true,
-            'data' => $data,
-            'cached' => Cache::has($cacheKey),
-        ]);
-    }
 
     /**
      * Tampilkan halaman laporan bulanan

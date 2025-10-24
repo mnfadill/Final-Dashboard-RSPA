@@ -1,5 +1,0 @@
-Jika ada kebutuhan tambahan card dashboard monitoring : 
--  Perbandingan BPJS vs Umum 💰
--  Pendapatan Hari Ini 💰
--  Jadwal Dokter Hari Ini 👨‍⚕️
--  Antrian Panjang 📋

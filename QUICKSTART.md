@@ -1,194 +1,68 @@
-# ⚡ Quick Start Guide - Dashboard RS Puri Asih
+# 🚀 Quick Start - Dashboard RS Puri Asih
 
-Panduan cepat untuk menjalankan dashboard dalam **5 menit**!
+Dashboard perbandingan kunjungan pasien hari ini vs minggu kemarin.
 
----
+## ⚡ Setup Cepat (5 Menit)
 
-## 🚀 Installation (5 Menit)
-
-### 1️⃣ Clone & Install
-
+### 1. Install Dependencies
 ```bash
-# Clone repository
-git clone https://github.com/yourusername/dashboard-laravel.git
-cd dashboard-laravel
-
-# Install dependencies
 composer install
-npm install
 ```
 
-### 2️⃣ Setup Environment
-
+### 2. Setup Environment
 ```bash
-# Copy .env
 cp .env.example .env
-
-# Generate key
 php artisan key:generate
-
-# Run migrations & seed
 php artisan migrate --seed
 ```
 
-### 3️⃣ Build & Start
-
+### 3. Start Server
 ```bash
-# Build assets
-npm run build
-
-# Start server
 php artisan serve
 ```
 
-### 4️⃣ Open Dashboard
-
+### 4. Buka Dashboard
 ```
-http://localhost:8000/dashboard
-```
-
-**✅ DONE! Dashboard siap digunakan!**
-
----
-
-## 📱 Quick Access
-
-### Menu Utama
-
-- **Dashboard**: http://localhost:8000/dashboard
-- **Laporan Bulanan**: http://localhost:8000/laporan-bulanan
-
-### Hard Refresh (jika diperlukan)
-
-- **Mac**: `Cmd + Shift + R`
-- **Windows**: `Ctrl + Shift + R`
-
----
-
-## 🎨 Ganti Logo (2 Menit)
-
-### Step 1: Siapkan Logo
-- Format: PNG atau JPEG
-- Ukuran: 512x512 px (recommended)
-- Background: Transparent (recommended)
-
-### Step 2: Upload
-```bash
-# Copy logo ke folder
-cp /path/to/your-logo.png public/images/puri-asih.jpeg
+http://localhost:8000
 ```
 
-### Step 3: Refresh
-```bash
-# Clear cache
-php artisan optimize:clear
+## ✅ Selesai!
 
-# Hard refresh browser
-Cmd+Shift+R
-```
+Dashboard siap digunakan dengan:
+- ✅ Data 3,475 kunjungan pasien
+- ✅ 8 poliklinik
+- ✅ Perbandingan hari ini vs minggu lalu
+- ✅ Export CSV
+- ✅ Responsive design
 
-**✅ Logo baru langsung muncul!**
-
----
-
-## 🔧 Commands Penting
-
-### Development
-
-```bash
-# Start server
-php artisan serve
-
-# Build assets (dev)
-npm run dev
-
-# Build assets (production)
-npm run build
-
-# Clear cache
-php artisan optimize:clear
-```
-
-### Database
-
-```bash
-# Reset database
-php artisan migrate:fresh --seed
-
-# Seed dummy data bulanan (3,475 records)
-php artisan db:seed --class=KunjunganPasienBulananSeeder
-
-# Backup database
-cp database/database.sqlite database/backup.sqlite
-```
-
----
-
-## 🐛 Troubleshooting
+## 🔧 Troubleshooting
 
 ### Data tidak muncul?
 ```bash
 php artisan optimize:clear
-# Lalu hard refresh browser
+php artisan migrate:fresh --seed
+```
+
+### Server tidak start?
+```bash
+php artisan serve --host=0.0.0.0 --port=8000
 ```
 
 ### Logo tidak tampil?
-```bash
-# Check file
-ls -la public/images/puri-asih.jpeg
+Check file: `public/images/puri-asih.jpeg`
 
-# Clear cache
-php artisan view:clear
-```
+## 📊 Fitur Utama
 
-### Assets error?
-```bash
-npm run build
-# Hard refresh browser
-```
+- **Perbandingan Harian** - Hari ini vs minggu lalu
+- **Per Poli** - Breakdown per poliklinik
+- **Trend 7 Hari** - Grafik kunjungan
+- **Export CSV** - Download data
+- **Mobile Ready** - Responsive design
 
----
+## 🎯 Focus
 
-## 📊 Data Dummy
-
-### Seeder Tersedia
-
-1. **PoliSeeder** - 8 poli/unit
-2. **KunjunganPasienSeeder** - Data sample
-3. **KunjunganPasienBulananSeeder** - 3,475 records untuk Oktober 2025
-
-### Run Seeder
-
-```bash
-# All seeders
-php artisan db:seed
-
-# Specific seeder
-php artisan db:seed --class=KunjunganPasienBulananSeeder
-```
+Dashboard ini dirancang khusus untuk **perbandingan kunjungan pasien** dengan analisis yang cepat dan akurat.
 
 ---
 
-## 🎯 Next Steps
-
-1. ✅ Dashboard sudah running
-2. 📊 Explore fitur-fitur
-3. 🎨 Customize logo (optional)
-4. 🔧 Adjust theme colors (optional)
-5. 📚 Baca [README.md](README.md) untuk detail lengkap
-
----
-
-## 📞 Need Help?
-
-Baca dokumentasi lengkap:
-- **[README.md](README.md)** - Dokumentasi lengkap
-- **[LOGO_TERINTEGRASI.md](LOGO_TERINTEGRASI.md)** - Logo system
-- **[START_DASHBOARD.txt](START_DASHBOARD.txt)** - Start guide
-
----
-
-**Status: ✅ Ready to Use!**
-
-Dashboard RS Puri Asih siap digunakan dalam 5 menit! 🚀
-
+**Ready to use!** 🎉
